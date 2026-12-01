@@ -1,0 +1,99 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+    function validPostCreate() {
+      return request.resource.data.keys().hasOnly([
+        'authorAlias', 'body', 'kind', 'category', 'status',
+        'createdAt', 'updatedAt', 'mediaPath', 'pollId'
+      ])
+      && request.resource.data.authorAlias is string
+      && request.resource.data.body is string
+      && request.resource.data.body.size() <= 500
+      && request.resource.data.status == 'pending'
+      && request.resource.data.createdAt == request.time
+      && request.resource.data.updatedAt == request.time;
+    }
+
+    // Public-safe profile fields only. Private identity mapping is in privateUsers.
+    match /users/{uid} {
+      allow read: if true;
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['alias', 'createdAt', 'bio'])
+        && request.resource.data.keys().hasAll(['alias']);
+      allow delete: if false;
+    }
+
+    match /privateUsers/{uid} {
+      allow read, write: if isOwner(uid);
+    }
+
+    match /posts/{postId} {
+      allow read: if resource.data.status == 'approved' || isAdmin();
+      allow create: if signedIn() && validPostCreate()
+        && request.resource.data.authorUid == request.auth.uid;
+      // Client cannot approve, reject, or change ownership/status.
+      allow update: if signedIn()
+        && resource.data.authorUid == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['body', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /comments/{commentId} {
+      allow read: if resource.data.status == 'approved' || isAdmin();
+      allow create: if signedIn()
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.body is string
+        && request.resource.data.body.size() <= 1000;
+      allow update, delete: if false;
+    }
+
+    match /reactions/{reactionId} {
+      allow read: if true;
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'postId', 'type', 'createdAt']);
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    match /polls/{pollId} {
+      allow read: if resource.data.status == 'approved' || isAdmin();
+      allow create, update, delete: if false; // Server-managed; callable function validates votes.
+    }
+
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['reporterUid', 'targetType', 'targetId', 'reason', 'createdAt']);
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /moderationQueue/{itemId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /notifications/{uid}/items/{itemId} {
+      allow read: if isOwner(uid);
+      allow write: if false; // Cloud Functions only.
+    }
+
+    match /adminLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false; // Cloud Functions only.
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
