@@ -47,7 +47,6 @@ class ActivityScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 14),
-
         for (final item in sampleActivities)
           Card(
             child: ListTile(
@@ -58,12 +57,10 @@ class ActivityScreen extends StatelessWidget {
               leading: Stack(
                 children: [
                   CircleAvatar(
-                    backgroundColor: colors.primary.withValues(alpha: 0.1),
+                    backgroundColor:
+                        colors.primary.withValues(alpha: 0.1),
                     child: Icon(
-                      IconData(
-                        item.iconCode,
-                        fontFamily: 'MaterialIcons',
-                      ),
+                      item.icon,
                       color: colors.primary,
                     ),
                   ),
